@@ -1,0 +1,16 @@
+node_modules/
+dist/
+.next/
+out/
+*.tsbuildinfo
+.env
+.env.local
+.env.*.local
+coverage/
+data/
+storage/
+backups/
+*.log
+.DS_Store
+.pnpm-store/
+apps/api/prisma/dev.db*

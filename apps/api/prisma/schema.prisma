@@ -1,0 +1,657 @@
+// Modelo de dados do BOCAdeLobo.
+//
+// A modelagem espelha os conceitos do BOCA (o juiz oficial da Maratona de
+// Programacao) para que quem ja operou uma regional reconheca as entidades:
+// sedes, perfis de usuario, problemas, submissoes ("runs"), clarifications,
+// impressao e backup. As adicoes em relacao ao BOCA sao a fila de julgamento
+// explicita (para o autojudge distribuido) e o rastreio de baloes.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  JUDGE
+  STAFF
+  SCORE
+  SITE
+  TEAM
+}
+
+enum Verdict {
+  PENDING
+  JUDGING
+  ACCEPTED
+  WRONG_ANSWER
+  PRESENTATION_ERROR
+  TIME_LIMIT_EXCEEDED
+  MEMORY_LIMIT_EXCEEDED
+  OUTPUT_LIMIT_EXCEEDED
+  RUNTIME_ERROR
+  COMPILATION_ERROR
+  CONTACT_STAFF
+  JUDGING_ERROR
+}
+
+enum JudgingMode {
+  // O veredito do autojudge fica retido ate um juiz humano confirmar.
+  REVIEW
+  // O veredito do autojudge vai direto para o time.
+  AUTO
+}
+
+enum ComparisonMode {
+  EXACT
+  TOKENS
+  FLOAT
+  CUSTOM
+}
+
+enum MainClassDetection {
+  JAVA
+  KOTLIN
+  NONE
+}
+
+enum TaskState {
+  QUEUED
+  CLAIMED
+  DONE
+  FAILED
+}
+
+enum BalloonStatus {
+  PENDING
+  IN_TRANSIT
+  DELIVERED
+  CANCELLED
+}
+
+enum PrintStatus {
+  PENDING
+  PRINTING
+  DELIVERED
+  CANCELLED
+}
+
+model Contest {
+  id                          String      @id @default(uuid())
+  name                        String
+  startsAt                    DateTime
+  durationSeconds             Int         @default(18000)
+  freezeDurationSeconds       Int         @default(3600)
+  blindDurationSeconds        Int         @default(0)
+  penaltyMinutesPerWrongAnswer Int        @default(20)
+  penalizeCompilationError    Boolean     @default(true)
+  judgingMode                 JudgingMode @default(REVIEW)
+  maxSourceSizeBytes          Int         @default(204800)
+  allowClarifications         Boolean     @default(true)
+  allowPrinting               Boolean     @default(true)
+  scoreboardPublic            Boolean     @default(true)
+
+  /**
+   * Pausa da competicao.
+   *
+   * `pausedAt` marca o inicio da pausa em curso (null = correndo);
+   * `pausedSeconds` acumula o que ja foi pausado antes. Os dois ficam aqui,
+   * desnormalizados, porque o calculo do tempo de prova roda em toda
+   * requisicao e precisa ser barato; o historico com motivo fica em
+   * ContestPause.
+   */
+  pausedAt      DateTime?
+  pausedSeconds Int       @default(0)
+
+  /**
+   * Encerramento antecipado.
+   *
+   * Guardado como instante proprio, e nao mexendo na duracao: a duracao entra
+   * no filtro do placar, entao encurta-la descartaria submissoes ja feitas e
+   * mudaria o resultado. Aqui a prova so para de aceitar envio.
+   */
+  finishedAt DateTime?
+
+  // Apenas uma competicao fica ativa por vez; e a que as telas abrem por padrao.
+  active    Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  problems       Problem[]
+  submissions    Submission[]
+  clarifications Clarification[]
+  balloons       Balloon[]
+  printJobs      PrintJob[]
+  memberships    ContestTeam[]
+  pauses         ContestPause[]
+
+  @@index([active])
+}
+
+/**
+ * Historico de pausas, com motivo e responsavel.
+ *
+ * Existe separado dos contadores por duas razoes: recalcular o tempo das
+ * submissoes precisa saber QUANDO cada pausa aconteceu, e uma prova que parou
+ * 20 minutos precisa ter isso registrado para sustentar o resultado depois.
+ */
+model ContestPause {
+  id        String  @id @default(uuid())
+  contestId String
+  contest   Contest @relation(fields: [contestId], references: [id], onDelete: Cascade)
+
+  startedAt DateTime  @default(now())
+  endedAt   DateTime?
+  reason    String
+
+  startedById String?
+  startedBy   User?   @relation("ContestPauseAuthor", fields: [startedById], references: [id], onDelete: SetNull)
+
+  @@index([contestId, startedAt])
+}
+
+model Site {
+  id        String   @id @default(uuid())
+  name      String   @unique
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  users User[]
+}
+
+model User {
+  id           String  @id @default(uuid())
+  username     String  @unique
+  passwordHash String
+  role         Role
+  fullName     String
+  teamName     String?
+  institution  String?
+
+  siteId String?
+  site   Site?   @relation(fields: [siteId], references: [id], onDelete: SetNull)
+
+  // Lugar fisico do time: usado pelo painel de baloes para achar a equipe.
+  seat String?
+  room String?
+
+  enabled Boolean @default(true)
+  // Time fora de competicao (convidado, staff treinando): aparece no placar
+  // sem colocacao e nao concorre a primeiro-a-resolver.
+  unofficial Boolean @default(false)
+
+  // Trava opcional de IP, como no BOCA. Vazio = sem restricao.
+  allowedIp String?
+
+  // Forca troca de senha no primeiro acesso.
+  mustChangePassword Boolean @default(false)
+
+  /**
+   * Senha que a organizacao distribuiu, em texto claro.
+   *
+   * O hash e scrypt e nao da para reverter, mas a organizacao precisa poder
+   * consultar a senha de um time que perdeu o envelope no meio da prova. Como
+   * quem define essa senha e a propria organizacao, guardar o que ela mesma
+   * entregou nao revela nada que ela ja nao saiba.
+   *
+   * Some no instante em que o time troca a propria senha: dali em diante a
+   * senha e do time, e nem o administrador ve -- so pode gerar uma nova.
+   * Legivel apenas por ADMIN.
+   */
+  distributedPassword String?
+
+  lastLoginAt DateTime?
+  lastLoginIp String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  submissions        Submission[]
+  clarifications     Clarification[]     @relation("ClarificationAuthor")
+  answeredClarifications Clarification[] @relation("ClarificationAnswerer")
+  clarificationMessages  ClarificationMessage[] @relation("ClarificationMessageAuthor")
+  judgedSubmissions  Submission[]        @relation("SubmissionJudge")
+  printJobs          PrintJob[]
+  balloons           Balloon[]
+  deliveredBalloons  Balloon[]           @relation("BalloonHandler")
+  sessions           Session[]
+  auditEntries       AuditLog[]
+  memberships        ContestTeam[]
+  contestPauses      ContestPause[]      @relation("ContestPauseAuthor")
+
+  @@index([role])
+  @@index([siteId])
+}
+
+// Sessoes ativas. Permite invalidar login remotamente (util quando um time
+// esquece a sessao aberta) e limitar sessoes simultaneas por usuario.
+model Session {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String   @unique
+  ip        String?
+  userAgent String?
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+  revokedAt DateTime?
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+// Quais times participam de qual competicao. Sem registro aqui, um usuario
+// TEAM nao aparece no placar daquela competicao.
+model ContestTeam {
+  id        String  @id @default(uuid())
+  contestId String
+  contest   Contest @relation(fields: [contestId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([contestId, userId])
+  @@index([contestId])
+}
+
+model Language {
+  id                      String             @id @default(uuid())
+  code                    String             @unique
+  name                    String
+  extensions              String[]
+  sourceFileName          String
+  compileCommand          String?
+  runCommand              String
+  compileTimeLimitSeconds Int                @default(60)
+  timeLimitMultiplier     Float              @default(1)
+  memoryOverheadMb        Int                @default(0)
+  applyAddressSpaceLimit  Boolean            @default(true)
+  mainClassDetection      MainClassDetection @default(NONE)
+  enabled                 Boolean            @default(true)
+  order                   Int                @default(0)
+  // Versao real reportada pelo sandbox, exibida ao time na tela de submissao.
+  detectedVersion String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  submissions Submission[]
+
+  @@index([enabled, order])
+}
+
+model Problem {
+  id        String  @id @default(uuid())
+  contestId String
+  contest   Contest @relation(fields: [contestId], references: [id], onDelete: Cascade)
+
+  letter String
+  name   String
+
+  // Balao: cor legivel e cor exata para a interface.
+  colorName String @default("Sem cor")
+  colorHex  String @default("#64748b")
+
+  timeLimitMs   Int @default(1000)
+  memoryLimitMb Int @default(256)
+  outputLimitKb Int @default(65536)
+
+  comparisonMode          ComparisonMode @default(TOKENS)
+  floatAbsoluteTolerance  Float          @default(0.000001)
+  floatRelativeTolerance  Float          @default(0.000001)
+  reportPresentationError Boolean        @default(false)
+  caseSensitive           Boolean        @default(true)
+
+  // Checker especial (convencao testlib): fonte C++ compilado no upload.
+  checkerSource String?
+  // Enunciado em PDF, servido para os times.
+  statementPath     String?
+  statementFileName String?
+
+  visible Boolean @default(true)
+  order   Int     @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  testCases      TestCase[]
+  submissions    Submission[]
+  clarifications Clarification[]
+  balloons       Balloon[]
+
+  @@unique([contestId, letter])
+  @@index([contestId, order])
+}
+
+model TestCase {
+  id        String  @id @default(uuid())
+  problemId String
+  problem   Problem @relation(fields: [problemId], references: [id], onDelete: Cascade)
+
+  index Int
+  name  String @default("")
+
+  // Arquivos ficam no volume compartilhado; o banco guarda so o caminho e o
+  // hash, para o judge validar que baixou o arquivo certo.
+  inputPath      String
+  inputHash      String
+  inputBytes     Int
+  expectedPath   String
+  expectedHash   String
+  expectedBytes  Int
+
+  // Caso de exemplo do enunciado: visivel ao time, util para depurar.
+  sample Boolean @default(false)
+
+  createdAt DateTime @default(now())
+
+  @@unique([problemId, index])
+  @@index([problemId])
+}
+
+model Submission {
+  id        String  @id @default(uuid())
+  contestId String
+  contest   Contest @relation(fields: [contestId], references: [id], onDelete: Cascade)
+
+  teamId String
+  team   User   @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  problemId String
+  problem   Problem @relation(fields: [problemId], references: [id], onDelete: Cascade)
+
+  languageId String
+  language   Language @relation(fields: [languageId], references: [id])
+
+  // Numero sequencial por competicao, como o "run id" do BOCA.
+  number Int
+
+  submittedAt    DateTime @default(now())
+  // Segundos desde o inicio da competicao, congelado no momento da submissao.
+  // Guardado explicitamente para o placar nao mudar se o inicio for corrigido
+  // sem intencao -- o admin tem uma acao dedicada para recalcular.
+  contestSeconds Int
+
+  sourcePath     String
+  sourceFileName String
+  sourceHash     String
+  sourceBytes    Int
+
+  // Veredito sugerido pelo autojudge.
+  autoVerdict Verdict?
+  // Veredito final (o que o time enxerga quando released = true).
+  verdict     Verdict @default(PENDING)
+  released    Boolean @default(false)
+  releasedAt  DateTime?
+
+  judgedById String?
+  judgedBy   User?   @relation("SubmissionJudge", fields: [judgedById], references: [id], onDelete: SetNull)
+  judgedAt   DateTime?
+  judgeComment String?
+
+  // Metricas do pior caso de teste executado.
+  executionTimeMs Int?
+  cpuTimeMs       Int?
+  memoryKb        Int?
+  failedTestIndex Int?
+  totalTests      Int?
+  passedTests     Int?
+
+  compileOutput String?
+  judgeMessage  String?
+  judgeHost     String?
+
+  ip String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tasks    JudgingTask[]
+  results  TestResult[]
+  balloons Balloon[]
+
+  @@unique([contestId, number])
+  @@index([contestId, submittedAt])
+  @@index([contestId, verdict])
+  @@index([teamId, problemId])
+  @@index([problemId])
+}
+
+// Fila de julgamento. Usa FOR UPDATE SKIP LOCKED para que varios autojudges
+// peguem tarefas diferentes sem depender de um broker externo.
+model JudgingTask {
+  id           String     @id @default(uuid())
+  submissionId String
+  submission   Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+
+  state    TaskState @default(QUEUED)
+  // Prioridade menor roda antes (rejulgamento em massa fica com prioridade alta).
+  priority Int       @default(100)
+  attempts Int       @default(0)
+
+  claimedBy String?
+  claimedAt DateTime?
+  // Prazo para o judge reportar; passou disso, a tarefa volta para a fila.
+  leaseUntil DateTime?
+
+  finishedAt DateTime?
+  error      String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([state, priority, createdAt])
+  @@index([submissionId])
+  @@index([leaseUntil])
+}
+
+model TestResult {
+  id           String     @id @default(uuid())
+  submissionId String
+  submission   Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+
+  testIndex       Int
+  verdict         Verdict
+  executionTimeMs Int
+  cpuTimeMs       Int
+  memoryKb        Int
+  exitCode        Int?
+  signal          Int?
+  message         String?
+
+  @@unique([submissionId, testIndex])
+  @@index([submissionId])
+}
+
+// Maquinas de julgamento registradas, com heartbeat. A tela do admin mostra
+// quem esta vivo -- perder um autojudge no meio da prova precisa ser visivel.
+model JudgeHost {
+  id            String   @id @default(uuid())
+  hostname      String   @unique
+  enabled       Boolean  @default(true)
+  lastSeenAt    DateTime @default(now())
+  version       String?
+  languages     String?
+  activeTaskId  String?
+  totalJudged   Int      @default(0)
+  createdAt     DateTime @default(now())
+
+  /// Desligamento limpo (SIGTERM). Distingue "parei de proposito" de "cai".
+  /// Sem isso todo container encerrado virava linha vermelha de alarme, e a
+  /// vaga so era liberada depois do silencio de um minuto.
+  stoppedAt     DateTime?
+
+  @@index([lastSeenAt])
+}
+
+model Balloon {
+  id        String  @id @default(uuid())
+  contestId String
+  contest   Contest @relation(fields: [contestId], references: [id], onDelete: Cascade)
+
+  teamId String
+  team   User   @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  problemId String
+  problem   Problem @relation(fields: [problemId], references: [id], onDelete: Cascade)
+
+  submissionId String?
+  submission   Submission? @relation(fields: [submissionId], references: [id], onDelete: SetNull)
+
+  status       BalloonStatus @default(PENDING)
+  firstToSolve Boolean       @default(false)
+  // Quantos problemas o time tinha resolvido no momento do balao. Ajuda o
+  // staff a levar os baloes acumulados de uma vez.
+  solvedCount  Int           @default(0)
+
+  handledById String?
+  handledBy   User?   @relation("BalloonHandler", fields: [handledById], references: [id], onDelete: SetNull)
+
+  createdAt   DateTime  @default(now())
+  pickedUpAt  DateTime?
+  deliveredAt DateTime?
+
+  @@unique([teamId, problemId])
+  @@index([contestId, status])
+  @@index([contestId, createdAt])
+}
+
+/**
+ * Conversa de duvidas entre um time e a organizacao.
+ *
+ * E uma CONVERSA, nao uma pergunta unica: o time pergunta, o professor
+ * responde, o time pode complementar e o professor esclarecer de novo. Uma
+ * duvida de enunciado raramente se resolve numa unica troca -- o professor
+ * precisa entender o que o time entendeu errado antes de responder.
+ *
+ * Cada conversa e privada entre o time que abriu e a organizacao. Quando a
+ * duvida revela uma ambiguidade real do enunciado, o professor marca a
+ * conversa como aviso geral e ela passa a aparecer para todos os times.
+ */
+model Clarification {
+  id        String  @id @default(uuid())
+  contestId String
+  contest   Contest @relation(fields: [contestId], references: [id], onDelete: Cascade)
+
+  problemId String?
+  problem   Problem? @relation(fields: [problemId], references: [id], onDelete: SetNull)
+
+  /**
+   * Time dono da conversa. Nulo apenas em aviso geral, que nao pertence a
+   * nenhum time.
+   *
+   * Note que "dono" nao e o mesmo que "quem escreveu primeiro": a organizacao
+   * pode abrir uma conversa direcionada a um time (para avisar de algo
+   * especifico daquele time), e nesse caso o dono continua sendo o time --
+   * e ele quem enxerga a conversa na propria caixa e pode responder.
+   */
+  authorId String?
+  author   User?   @relation("ClarificationAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+
+  /** A conversa foi iniciada pela organizacao, nao pelo time. */
+  openedByStaff Boolean @default(false)
+
+  status ClarificationStatus @default(OPEN)
+
+  // Primeira mensagem do time, repetida aqui para a listagem nao precisar
+  // carregar todas as mensagens de todas as conversas.
+  subject        String
+  contestSeconds Int      @default(0)
+  createdAt      DateTime @default(now())
+
+  // Ordena a caixa de entrada por atividade recente.
+  lastMessageAt DateTime @default(now())
+
+  // Visivel para todos os times (ambiguidade de enunciado vira aviso geral).
+  broadcast Boolean @default(false)
+
+  // Sinalizadores de nao lida, um para cada lado. Sao o que faz o contador
+  // aparecer na tela de quem precisa agir.
+  unreadForTeam  Boolean @default(false)
+  unreadForStaff Boolean @default(true)
+
+  answeredById String?
+  answeredBy   User?   @relation("ClarificationAnswerer", fields: [answeredById], references: [id], onDelete: SetNull)
+
+  messages ClarificationMessage[]
+
+  @@index([contestId, lastMessageAt])
+  @@index([contestId, status])
+  @@index([authorId])
+}
+
+enum ClarificationStatus {
+  // Aguardando a organizacao responder.
+  OPEN
+  // A organizacao respondeu; o time pode continuar a conversa.
+  ANSWERED
+  // Encerrada pela organizacao.
+  CLOSED
+}
+
+model ClarificationMessage {
+  id              String        @id @default(uuid())
+  clarificationId String
+  clarification   Clarification @relation(fields: [clarificationId], references: [id], onDelete: Cascade)
+
+  // Nulo quando o usuario foi removido depois da competicao.
+  authorId String?
+  author   User?   @relation("ClarificationMessageAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+
+  // Quem escreveu: a organizacao ou o time. Guardado explicitamente para a
+  // conversa continuar legivel mesmo que o usuario seja apagado depois.
+  fromStaff Boolean
+
+  body           String
+  contestSeconds Int      @default(0)
+  createdAt      DateTime @default(now())
+
+  @@index([clarificationId, createdAt])
+}
+
+model PrintJob {
+  id        String  @id @default(uuid())
+  contestId String
+  contest   Contest @relation(fields: [contestId], references: [id], onDelete: Cascade)
+
+  teamId String
+  team   User   @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  fileName String
+  filePath String
+  bytes    Int
+
+  status      PrintStatus @default(PENDING)
+  createdAt   DateTime    @default(now())
+  handledAt   DateTime?
+  deliveredAt DateTime?
+
+  @@index([contestId, status])
+}
+
+// Trilha de auditoria de tudo que muda resultado: julgamento manual,
+// rejulgamento, mudanca de horario, criacao de usuario. Sem isso nao ha como
+// justificar um recurso depois da prova.
+model AuditLog {
+  id     String  @id @default(uuid())
+  actorId String?
+  actor   User?   @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  action     String
+  entityType String
+  entityId   String?
+  detail     Json?
+  ip         String?
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([entityType, entityId])
+}
+
+// Chave/valor para configuracao global (segredo do judge, versao do schema).
+model Setting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+}

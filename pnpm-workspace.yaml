@@ -1,0 +1,9 @@
+packages:
+  - 'packages/*'
+  - 'apps/*'
+
+# Versoes corrigidas de bibliotecas que vem por dentro de outras.
+overrides:
+  deepmerge-ts: ^8.0.0
+  effect: ^3.22.1
+  postcss: ^8.5.35

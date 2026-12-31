@@ -1,0 +1,66 @@
+name: Verificação
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+
+jobs:
+  verificar:
+    name: Tipos e testes
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: bocadelobo
+          POSTGRES_PASSWORD: bocadelobo
+          POSTGRES_DB: bocadelobo_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U bocadelobo"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
+    env:
+      DATABASE_URL: postgresql://bocadelobo:bocadelobo@localhost:5432/bocadelobo_test?schema=public
+      TEST_DATABASE_URL: postgresql://bocadelobo:bocadelobo@localhost:5432/bocadelobo_test?schema=public
+      SESSION_SECRET: segredo-de-integracao-continua-com-32-caracteres
+      JUDGE_TOKEN: token-de-integracao-continua
+      STORAGE_DIR: /tmp/bocadelobo-test/storage
+      BACKUP_DIR: /tmp/bocadelobo-test/backups
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # A versao do pnpm vem do packageManager do package.json.
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # O pacote compartilhado precisa estar compilado antes dos demais.
+      - run: pnpm --filter @bocadelobo/shared build
+
+      - name: Preparar o banco de teste
+        run: pnpm --filter @bocadelobo/api exec prisma migrate deploy
+
+      # Os tipos do banco so existem depois de gerar o cliente do Prisma.
+      - run: pnpm --filter @bocadelobo/api exec prisma generate
+
+      - name: Verificação de tipos
+        run: pnpm typecheck
+
+      # Os testes do autojudge compilam programas C de verdade; o gcc ja vem
+      # na imagem do runner. Sem ele, esses testes se autodesativam.
+      - name: Testes
+        run: pnpm test
+
+      - name: Build de producao
+        run: pnpm --filter @bocadelobo/web build

@@ -1,0 +1,213 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+ * BOCAdeLobo -- placar de estadio, boletim de competicao.
+ *
+ * Neutros quentes (carvao e papel-osso). A cor saturada pertence aos dados:
+ * verde e acerto, ouro e primeiro a resolver, vermelho e erro, ambar e
+ * pendente. Nada mais na tela compete com isso.
+ */
+
+/* ---------- arquibancada (padrao): auditorio no escuro ---------- */
+:root {
+  --base-950: 18 16 14;
+  --base-900: 26 23 20;
+  --base-850: 33 29 25;
+  --base-800: 43 38 32;
+  --base-700: 58 51 43;
+  --base-600: 92 82 70;
+  --base-400: 150 139 125;
+  --base-200: 214 205 191;
+  --base-100: 245 241 232;
+
+  --rule: 48 42 36;
+
+  /* Petroleo: interacao e informacao de sistema. Frio de proposito, para nao
+     disputar com o verde do acerto nem com o ouro do primeiro. */
+  --accent: 42 157 168;
+
+  --ok: 74 168 108;
+  --fail: 208 78 62;
+  --wait: 209 148 44;
+  --first: 224 178 54;
+
+  --grain: 255 255 255;
+  --grain-opacity: 0.016;
+
+  color-scheme: dark;
+}
+
+/* ---------- papel: telao de auditorio claro, ou quem prefere ---------- */
+[data-tema='claro'] {
+  --base-950: 244 240 231;
+  --base-900: 251 248 242;
+  --base-850: 238 233 222;
+  --base-800: 226 219 205;
+  --base-700: 206 197 180;
+  --base-600: 158 148 132;
+  --base-400: 116 106 93;
+  --base-200: 66 59 50;
+  --base-100: 25 22 19;
+
+  --rule: 210 201 184;
+
+  --accent: 16 116 126;
+  --ok: 47 133 82;
+  --fail: 178 51 38;
+  --wait: 173 118 22;
+  --first: 168 130 26;
+
+  --grain: 0 0 0;
+  --grain-opacity: 0.022;
+
+  color-scheme: light;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  @apply bg-base-950 font-sans text-base-100 antialiased;
+  /* Grao levissimo: tira o plano de fundo chapado sem virar textura. */
+  background-image: radial-gradient(
+    rgb(var(--grain) / var(--grain-opacity)) 0.5px,
+    transparent 0.5px
+  );
+  background-size: 3px 3px;
+}
+
+/* Numeros de placar e cronometro nunca dancam de largura. */
+.tabular,
+table {
+  font-variant-numeric: tabular-nums;
+}
+
+::selection {
+  background: rgb(var(--accent) / 0.28);
+}
+
+*:focus-visible {
+  outline: 2px solid rgb(var(--accent));
+  outline-offset: 2px;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(var(--base-700)) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: rgb(var(--base-700));
+}
+
+@layer components {
+  /* ---------- estrutura ---------- */
+
+  /* Painel: regua, nao sombra. A hierarquia vem de linha e peso, como numa
+     tabela impressa. */
+  .card {
+    @apply border border-base-800 bg-base-900;
+  }
+
+  .rule {
+    @apply border-t border-base-800;
+  }
+
+  /* Cabecalho de secao: versalete com regua, estilo boletim. */
+  .eyebrow {
+    @apply font-display text-[0.7rem] font-semibold uppercase tracking-caps text-base-400;
+  }
+
+  .title {
+    @apply font-display font-semibold uppercase tracking-title text-base-100;
+  }
+
+  /* ---------- controles ---------- */
+
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-sm px-3.5 py-2
+      font-display text-sm font-semibold uppercase tracking-caps
+      transition-colors duration-100 disabled:cursor-not-allowed disabled:opacity-40;
+  }
+
+  /* Primario e tinta solida, nao pilula colorida. */
+  .btn-primary {
+    @apply btn bg-base-100 text-base-950 hover:bg-base-200;
+  }
+
+  .btn-ghost {
+    @apply btn border border-base-700 bg-transparent text-base-200
+      hover:border-base-600 hover:bg-base-850;
+  }
+
+  .btn-ok {
+    @apply btn bg-ok text-white hover:brightness-110;
+  }
+
+  .btn-fail {
+    @apply btn bg-fail text-white hover:brightness-110;
+  }
+
+  .input {
+    @apply w-full rounded-sm border border-base-700 bg-base-850 px-3 py-2 text-sm
+      text-base-100 transition-colors placeholder:text-base-600
+      focus:border-accent focus:outline-none;
+  }
+
+  select.input {
+    /* Seta propria: a nativa varia entre navegadores e quebra o alinhamento. */
+    @apply appearance-none bg-no-repeat pr-9;
+    background-image: linear-gradient(45deg, transparent 50%, rgb(var(--base-400)) 50%),
+      linear-gradient(135deg, rgb(var(--base-400)) 50%, transparent 50%);
+    background-position:
+      calc(100% - 18px) calc(50% + 2px),
+      calc(100% - 13px) calc(50% + 2px);
+    background-size: 5px 5px, 5px 5px;
+  }
+
+  .label {
+    @apply mb-1.5 block font-display text-[0.68rem] font-semibold uppercase
+      tracking-caps text-base-400;
+  }
+
+  /* Etiqueta retangular, como carimbo de boletim. */
+  .chip {
+    @apply inline-flex items-center gap-1.5 rounded-sm px-2 py-0.5
+      font-display text-[0.7rem] font-semibold uppercase tracking-caps;
+  }
+
+  /* ---------- placar ---------- */
+
+  /* Celula do placar: bloco solido com regua a esquerda, como marcador de
+     estadio. */
+  .cell {
+    @apply flex flex-col items-center justify-center border-l-2 leading-none;
+  }
+
+  /* Faixa de tempo decorrido no topo da pagina. */
+  .timebar {
+    @apply pointer-events-none fixed inset-x-0 top-0 z-50 h-[3px] bg-base-800;
+  }
+}
+
+/* Respeita quem prefere menos movimento: numa sala com dezenas de pessoas,
+   acessibilidade nao e opcional. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
