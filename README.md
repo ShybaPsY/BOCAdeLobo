@@ -1,301 +1,304 @@
 # BOCAdeLobo
 
-Sistema de juiz para competições de programação no formato ICPC / Maratona de
-Programação. Faz o que o BOCA faz, com uma interface moderna e em tempo real, e
-com o sistema de balões por questão acertada integrado ao fluxo da equipe de
-apoio.
+A judge system for ICPC-style programming contests. It does what BOCA (the
+judge used in Brazilian contests) does, with a modern real-time interface and
+with balloon delivery built into the support staff's workflow.
 
-![Placar ao vivo de uma competição de exemplo](docs/imagens/placar.png)
+![Live scoreboard of a sample contest](docs/imagens/placar.png)
 
-Feito em TypeScript: Next.js na tela, Fastify na API e PostgreSQL como banco,
-fila de julgamento e canal de eventos. Cada submissão roda em um container
-próprio, sem rede e com limites de tempo e memória. O porquê de cada escolha está
-em [docs/ARQUITETURA.md](docs/ARQUITETURA.md).
+Written in TypeScript: Next.js for the interface, Fastify for the API, and
+PostgreSQL as database, judging queue and event channel. Each submission runs in
+its own container, with no network and with time and memory limits. The reasoning
+behind each choice is in [docs/ARQUITETURA.md](docs/ARQUITETURA.md).
+
+The interface is in Brazilian Portuguese, so the screen names below are quoted as
+they appear in the app.
 
 <details>
-<summary>Mais telas: julgamento e balões</summary>
+<summary>More screens: judging and balloons</summary>
 
-![Fila de julgamento com o código do time e o veredito sugerido](docs/imagens/julgamento.png)
+![Judging queue with the team's code and the suggested verdict](docs/imagens/julgamento.png)
 
-![Painel de balões da equipe de apoio](docs/imagens/baloes.png)
+![Balloon panel for the support staff](docs/imagens/baloes.png)
 
 </details>
 
-## O que ele faz
+## What it does
 
-**Para os times**
+**For teams**
 
-- Envio de solução com confirmação (o arquivo errado custa 20 minutos de penalidade)
-- Detecção automática da linguagem pela extensão do arquivo
-- Histórico de submissões com veredito, tempo de execução e nota do juiz
-- Conversa privada com a organização para tirar dúvidas de enunciado
-- Fila de impressão
-- Os balões conquistados, com a cor de cada problema
-- Cronômetro que segue o relógio do **servidor**, não o da máquina do time
+- Submit a solution with a confirmation step (the wrong file costs 20 penalty minutes)
+- Language detected automatically from the file extension
+- Submission history with verdict, run time and the judge's note
+- Private conversation with the organizers to clarify problem statements
+- Print queue
+- The balloons they have won, in each problem's color
+- A timer that follows the **server's** clock, not the team machine's
 
-**Para os juízes**
+**For judges**
 
-- Fila de julgamento com o código-fonte lado a lado
-- Veredito sugerido pelo autojudge, confirmável com um clique ou com `Enter`
-- Todos os vereditos do BOCA, mais memória e saída excedidas
-- Conversa com os times para tirar dúvidas, com aviso sonoro de pergunta nova
-- Mensagem que a organização inicia: para um time específico ou para todos
-- Publicar uma conversa como aviso geral quando a dúvida vale para todos
-- Rejulgamento em massa (caso de teste corrigido no meio da prova)
-- Trilha de auditoria de cada decisão
+- Judging queue with the source code side by side
+- Verdict suggested by the autojudge, confirmed with one click or `Enter`
+- Every BOCA verdict, plus memory and output limit exceeded
+- Conversations with teams, with a sound alert for new questions
+- Messages started by the organizers, to one team or to all of them
+- Publish a conversation as a general notice when the question matters to everyone
+- Bulk rejudging (for a test case fixed in the middle of the contest)
+- Audit trail of every decision
 
-**Para a equipe de apoio**
+**For the support staff**
 
-- Painel de balões em três colunas: a entregar → em rota → entregues
-- Aviso sonoro quando cai um balão novo (a equipe costuma ficar em outra sala)
-- Sala e lugar de cada time, cor do problema e destaque de primeiro a resolver
-- Alerta de balão esperando há muito tempo
-- Fila de impressão com o arquivo pronto para abrir
+- Balloon panel in three columns: to deliver → on the way → delivered
+- Sound alert for each new balloon (the staff is often in another room)
+- Room and seat of each team, problem color and first-to-solve highlight
+- Warning for balloons that have been waiting too long
+- Print queue with the file ready to open
 
-**Para a organização**
+**For the organizers**
 
-- Competição, problemas, casos de teste, enunciados em PDF, times e linguagens
-- **Pausar e retomar a prova** (alarme, queda de energia): o cronômetro para para
-  todos e o tempo parado é descontado do fim
-- **Encerrar antes da hora** e reabrir, sem mexer na duração nem no placar
-- Ver e trocar a senha de qualquer time, uma a uma ou todas de uma vez
-- Inscrição de times por seleção (um a um, em lote ou todos), com a seleção
-  sobrevivendo à troca de página
-- Editar problema já criado (limite de tempo, memória, cor, comparação) e dados
-  do time (nome, instituição, sala, lugar, fora de competição)
-- Apagar competição inteira, com confirmação pelo nome e limpeza dos arquivos
-- Congelamento do placar e modo "telão" com rolagem automática
-- Monitoramento dos autojudges: julgando, desabilitado, desligado ou caído —
-  com vaga fixa, para reiniciar não encher o painel de linhas mortas
-- Central de notificações: histórico em ordem de chegada, som e aviso do
-  sistema operacional mesmo com a aba em segundo plano
-- Backup completo e exportação do resultado em JSON e CSV
-- Script de ensaio geral para rodar na véspera
+- Contests, problems, test cases, PDF statements, teams and languages
+- **Pause and resume the contest** (fire alarm, power outage): the timer stops for
+  everyone and the time lost is added back at the end
+- **End early** and reopen, without touching the duration or the scoreboard
+- See and reset any team's password, one by one or all at once
+- Enroll teams by selection (one, several or all), and the selection survives
+  page changes
+- Edit an existing problem (time limit, memory, color, comparison) and team data
+  (name, institution, room, seat, unofficial team)
+- Delete a whole contest, confirmed by typing its name, with file cleanup
+- Scoreboard freeze and a big-screen mode with automatic scrolling
+- Autojudge monitoring: judging, disabled, shut down or crashed, with fixed slots
+  so that restarts do not fill the panel with dead entries
+- Notification center: history in order of arrival, sound, and operating system
+  notifications even with the tab in the background
+- Full backup, and results exported as JSON and CSV
+- Dress rehearsal script to run the day before
 
-## Linguagens
+## Languages
 
-As cinco da Maratona de Programação: **C, C++, Java, Python 3 e Kotlin**. A
-tabela de linguagens é editável pelo painel — dá para acrescentar, ajustar
-parâmetros de compilação ou desabilitar sem mexer no código.
+The five used in the Brazilian ICPC contest: **C, C++, Java, Python 3 and
+Kotlin**. The language table can be edited from the panel: add one, adjust the
+compiler flags or disable it without touching the code.
 
-## Subindo o sistema pela primeira vez
+## Running it for the first time
 
-**Requisitos:** uma máquina **Linux** com Docker e Docker Compose v2
-(`docker compose version` tem que responder), internet durante o build e
-**~6 GB de disco livre** (só a imagem dos compiladores tem ~1,5 GB). Rode como
-um usuário que pode falar com o Docker (no grupo `docker`, ou use `sudo` em
-todos os comandos).
+**Requirements:** a **Linux** machine with Docker and Docker Compose v2
+(`docker compose version` must answer), internet access during the build and
+**about 6 GB of free disk** (the compiler image alone takes about 1.5 GB). Use a
+user that can talk to Docker (in the `docker` group, or use `sudo` in every
+command).
 
-> **Por que Linux:** o autojudge cria containers pelo daemon do host e monta o
-> diretório de trabalho pelo mesmo caminho dos dois lados. No Docker Desktop
-> (macOS/Windows) esse caminho não é o mesmo, e o julgamento falha.
+> **Why Linux:** the autojudge creates containers through the host's daemon and
+> mounts the working directory at the same path on both sides. On Docker Desktop
+> (macOS/Windows) that path is not the same, and judging fails.
 
-### Passo 1 — Baixar o código
+### Step 1: Get the code
 
 ```bash
 git clone https://github.com/ShybaPsY/BOCAdeLobo.git
 cd BOCAdeLobo
 ```
 
-### Passo 2 — Criar o `.env` com os segredos
+### Step 2: Create the `.env` file with the secrets
 
 ```bash
 cp .env.example .env
 ```
 
-Abra o `.env` e preencha os **quatro** valores em branco (o sistema recusa subir
-sem eles). Gere os três primeiros com `openssl rand -hex 32`:
+Open `.env` and fill in the **four** empty values (the system refuses to start
+without them). Generate the first three with `openssl rand -hex 32`:
 
-| Variável | Para quê |
+| Variable | What it is for |
 | --- | --- |
-| `POSTGRES_PASSWORD` | senha do banco |
-| `SESSION_SECRET` | assina o cookie de sessão (mínimo 32 caracteres) |
-| `JUDGE_TOKEN` | segredo entre a API e os autojudges |
-| `ADMIN_PASSWORD` | senha do administrador que o passo 5 vai criar |
+| `POSTGRES_PASSWORD` | database password |
+| `SESSION_SECRET` | signs the session cookie (at least 32 characters) |
+| `JUDGE_TOKEN` | secret shared by the API and the autojudges |
+| `ADMIN_PASSWORD` | password of the administrator created in step 5 |
 
-Duas que talvez você precise ajustar:
+Two others you may need to adjust:
 
-- **`PUBLIC_PORT`** — o padrão é `80`. Se a porta 80 já estiver ocupada na
-  máquina, o `up` falha com *port is already allocated*; ponha `8080` e o
-  sistema passa a responder em `http://localhost:8080`.
-- **`PUBLIC_URL`** — o endereço pelo qual os times vão acessar. Numa
-  apresentação em uma máquina só, deixe `http://localhost`.
+- **`PUBLIC_PORT`**: the default is `80`. If port 80 is already taken, `up` fails
+  with *port is already allocated*; set it to `8080` and the system answers at
+  `http://localhost:8080`.
+- **`PUBLIC_URL`**: the address teams will use. For a demo on a single machine,
+  keep `http://localhost`.
 
-### Passo 3 — Construir a imagem dos compiladores
+### Step 3: Build the compiler image
 
 ```bash
 docker compose --profile build-only build sandbox
 ```
 
-**Não pule este passo.** É a imagem onde as submissões de fato rodam (C, C++,
-Java, Python e Kotlin). Ela fica num perfil separado porque não é um serviço, e
-**`docker compose build` sozinho não a constrói** — sem ela o sistema sobe
-inteiro e só falha na hora de julgar a primeira submissão.
+**Do not skip this step.** This is the image where submissions actually run (C,
+C++, Java, Python and Kotlin). It lives in a separate profile because it is not a
+service, and **`docker compose build` alone does not build it**. Without it the
+whole system starts and only fails when it has to judge the first submission.
 
-São ~1,5 GB e leva de 5 a 15 minutos na primeira vez, dependendo da rede. O
-Kotlin é baixado do GitHub; se a rede da faculdade bloquear, o resto funciona e
-basta desabilitar o Kotlin no painel depois.
+It is about 1.5 GB and takes 5 to 15 minutes the first time, depending on the
+network. Kotlin is downloaded from GitHub; if your network blocks it, everything
+else works and you can disable Kotlin in the panel later.
 
-### Passo 4 — Construir e subir o sistema
+### Step 4: Build and start the system
 
 ```bash
 docker compose build
 docker compose up -d
 ```
 
-Acompanhe até todos ficarem de pé:
+Wait until everything is up:
 
 ```bash
 docker compose ps
 ```
 
-Você deve ver `db`, `api`, `web`, `proxy` e **dois** `judge` (o padrão de
-`JUDGE_REPLICAS`). O `api` demora até ~40 s para ficar `healthy` — ele aplica as
-migrações do banco antes de subir.
+You should see `db`, `api`, `web`, `proxy` and **two** `judge` (the default of
+`JUDGE_REPLICAS`). `api` takes up to about 40 s to become `healthy`, because it
+applies the database migrations before starting.
 
-### Passo 5 — Criar as linguagens e o administrador
+### Step 5: Create the languages and the administrator
 
 ```bash
 docker compose exec api node_modules/.bin/tsx prisma/seed.ts
 ```
 
-Isso cria as cinco linguagens da Maratona, o usuário administrador (com a senha
-do `ADMIN_PASSWORD`) e uma competição de treino **desativada**, pronta para você
-editar. Pode rodar de novo sem medo: não duplica nada.
+This creates the five languages, the administrator (with the password from
+`ADMIN_PASSWORD`) and a **disabled** practice contest, ready to be edited. It is
+safe to run again: nothing is duplicated.
 
-### Passo 6 — Conferir que está tudo no ar
-
-```bash
-curl http://localhost/health          # tem que responder: ok
-docker compose logs --tail=20 judge   # tem que aparecer "Registrado na API"
-```
-
-Abra `http://localhost` no navegador — cai na tela de login. Entre com `admin` e
-a senha do `ADMIN_PASSWORD`. **Troque a senha no primeiro acesso**; o sistema
-avisa até você trocar.
-
-Em **Direção → Autojudges** você deve ver `autojudge-01` e `autojudge-02` em
-verde, com as versões dos compiladores. Se aparecer *"Imagem de sandbox não
-encontrada"*, o passo 3 foi pulado.
-
-### Passo 7 — Provar que o sistema julga de verdade
-
-Este é o teste que vale: ele dirige o sistema inteiro pela API — cria uma
-competição, problemas com casos de teste, times, envia soluções que devem dar
-cada veredito (aceito, resposta errada, tempo excedido, erro de compilação),
-espera o autojudge, confere o placar e a fila de balões.
+### Step 6: Check that everything is up
 
 ```bash
-ADMIN_PASS="a-senha-que-voce-pos-no-.env" node scripts/ensaio.mjs
+curl http://localhost/health          # must answer: ok
+docker compose logs --tail=20 judge   # must show "Registrado na API" (registered)
 ```
 
-Precisa de Node 18 ou mais novo na máquina (`node --version`). Se você trocou a
-porta: `BASE=http://localhost:8080 ADMIN_PASS=... node scripts/ensaio.mjs`.
+Open `http://localhost` in the browser and you get the sign-in page. Sign in with
+`admin` and the password from `ADMIN_PASSWORD`. **Change the password on the first
+access**; the system keeps reminding you until you do.
 
-Se terminar sem falhas, a cadeia inteira está funcionando: API, fila, autojudge,
-compiladores, vereditos, placar, balões e backup.
+Under **Direção → Autojudges** you should see `autojudge-01` and `autojudge-02` in
+green, with the compiler versions. If it says *"Imagem de sandbox não encontrada"*
+(sandbox image not found), step 3 was skipped.
 
-No fim ele **desativa** a competição de ensaio e mantém os dados, para você
-conferir o resultado no painel e apagar quando quiser. Com `MANTER=1` ela fica
-**ativa** — é assim que se demonstra o sistema com dados de verdade na tela:
+### Step 7: Prove that it really judges
+
+This is the test that matters. It drives the whole system through the API: creates
+a contest, problems with test cases and teams, submits solutions that must get
+each verdict (accepted, wrong answer, time limit exceeded, compilation error),
+waits for the autojudge, and checks the scoreboard and the balloon queue.
+
+```bash
+ADMIN_PASS="the-password-from-your-.env" node scripts/ensaio.mjs
+```
+
+It needs Node 18 or newer on the machine (`node --version`). If you changed the
+port: `BASE=http://localhost:8080 ADMIN_PASS=... node scripts/ensaio.mjs`.
+
+If it ends with no failures, the whole chain works: API, queue, autojudge,
+compilers, verdicts, scoreboard, balloons and backup.
+
+At the end it **disables** the rehearsal contest and keeps the data, so you can
+check the result in the panel and delete it whenever you want. With `MANTER=1` the
+contest stays **active**, which is how to demo the system with real data on
+screen:
 
 ```bash
 MANTER=1 ADMIN_PASS="..." node scripts/ensaio.mjs
 ```
 
-Depois disso, abra o placar e o painel de balões: as submissões do ensaio já
-estão lá, julgadas.
+Then open the scoreboard and the balloon panel: the rehearsal submissions are
+already there, judged.
 
-### Se algo der errado
+### If something goes wrong
 
-| Sintoma | Causa provável |
+| Symptom | Likely cause |
 | --- | --- |
-| `port is already allocated` | a porta 80 está ocupada — use `PUBLIC_PORT=8080` no `.env` |
-| `required variable SESSION_SECRET is missing` | faltou preencher os segredos no `.env` (passo 2) |
-| Painel diz "Imagem de sandbox não encontrada" | o passo 3 foi pulado |
-| Autojudges vermelhos, tudo o mais no ar | `docker compose logs judge` — quase sempre é acesso ao `/var/run/docker.sock` |
-| `permission denied` no Docker | seu usuário não está no grupo `docker`; use `sudo` |
-| Submissão fica "na fila" para sempre | nenhum autojudge habilitado: veja **Direção → Autojudges** |
+| `port is already allocated` | port 80 is taken: use `PUBLIC_PORT=8080` in `.env` |
+| `required variable SESSION_SECRET is missing` | the secrets in `.env` were not filled in (step 2) |
+| The panel says "Imagem de sandbox não encontrada" | step 3 was skipped |
+| Autojudges in red, everything else up | `docker compose logs judge`: almost always access to `/var/run/docker.sock` |
+| `permission denied` from Docker | your user is not in the `docker` group; use `sudo` |
+| A submission stays in the queue forever | no autojudge is enabled: see **Direção → Autojudges** |
 
-Para começar do zero (**apaga o banco e os arquivos**):
+To start over (**this deletes the database and the files**):
 
 ```bash
 docker compose down -v
 ```
 
-### Comandos do dia a dia
+### Everyday commands
 
 ```bash
-docker compose logs -f api          # acompanhar a API
-docker compose restart judge        # reiniciar os autojudges
-docker compose up -d --scale judge=4  # mais autojudges, com o sistema no ar
-docker compose down                 # parar tudo, sem apagar dados
+docker compose logs -f api          # follow the API
+docker compose restart judge        # restart the autojudges
+docker compose up -d --scale judge=4  # more autojudges, with the system running
+docker compose down                 # stop everything, keeping the data
 ```
 
-### Ensaio na véspera
+### Rehearsal the day before
 
-O mesmo ensaio do passo 7 é o que você roda na véspera da prova, no hardware e
-na rede de verdade — apontando para o servidor da sala:
+The rehearsal from step 7 is also what you run the day before the contest, on the
+real hardware and network, pointing at the room's server:
 
 ```bash
 BASE=http://192.168.1.10 ADMIN_USER=admin ADMIN_PASS=... node scripts/ensaio.mjs
 ```
 
-Ele cria a própria competição de ensaio e a desativa no fim. Não encosta na
-competição de verdade — mas repare que ele **ativa** a de ensaio enquanto roda,
-então não o execute com a prova em andamento.
+It creates its own rehearsal contest and disables it at the end. It does not touch
+the real contest, but it does **activate** the rehearsal one while running, so do
+not run it during the contest.
 
-## Documentação
+## Documentation
 
-| Documento | Para quê |
+| Document | What it is for |
 | --- | --- |
-| [docs/COMO-FUNCIONA-UM-JUIZ.md](docs/COMO-FUNCIONA-UM-JUIZ.md) | O que um juiz de maratona faz e por quê — leia primeiro se nunca operou um |
-| [docs/OPERACAO.md](docs/OPERACAO.md) | Runbook do dia da prova, com o que fazer quando algo dá errado |
-| [docs/ARQUITETURA.md](docs/ARQUITETURA.md) | Como o sistema é montado e por que cada decisão foi tomada |
+| [docs/ARQUITETURA.md](docs/ARQUITETURA.md) | How the system is built and why each decision was made |
+| [docs/COMO-FUNCIONA-UM-JUIZ.md](docs/COMO-FUNCIONA-UM-JUIZ.md) | What a contest judge does and why, for first-time operators (in Portuguese) |
+| [docs/OPERACAO.md](docs/OPERACAO.md) | Contest day runbook, with what to do when something goes wrong (in Portuguese) |
 
-## Desenvolvimento
+## Development
 
 ```bash
 pnpm install
 pnpm --filter @bocadelobo/shared build
 
-# Banco para desenvolvimento
+# Development database
 docker run -d --name bdl-pg -p 5432:5432 \
   -e POSTGRES_PASSWORD=dev -e POSTGRES_USER=dev -e POSTGRES_DB=bocadelobo \
   postgres:16-alpine
 
 cd apps/api
 export DATABASE_URL="postgresql://dev:dev@localhost:5432/bocadelobo?schema=public"
-export SESSION_SECRET="qualquer-coisa-com-32-caracteres-ou-mais"
-export JUDGE_TOKEN="token-de-desenvolvimento"
+export SESSION_SECRET="anything-with-32-characters-or-more"
+export JUDGE_TOKEN="development-token"
 pnpm db:migrate && pnpm db:seed && pnpm dev
 
-# Em outro terminal
+# In another terminal
 cd apps/web && pnpm dev
 ```
 
-### Testes
+### Tests
 
 ```bash
-pnpm test        # todos os pacotes
-pnpm typecheck   # verificação de tipos
+pnpm test        # every package
+pnpm typecheck   # type checking
 ```
 
-Os testes da API precisam de um PostgreSQL acessível; aponte
-`TEST_DATABASE_URL` para ele. Os testes do autojudge compilam e executam
-programas C de verdade, com o `boxrun` compilado na hora.
+The API tests need a reachable PostgreSQL; point `TEST_DATABASE_URL` at it. The
+autojudge tests compile and run real C programs, with `boxrun` compiled on the
+spot.
 
-## Estrutura
+## Structure
 
 ```
-packages/shared     Regras puras: pontuação ICPC, vereditos, comparação de saída
-apps/api            API Fastify: autenticação, submissões, julgamento, placar
-apps/judge          Autojudge: reivindica da fila e executa na sandbox
-apps/web            Interface Next.js
-docker/sandbox      Imagem com os compiladores e o executor boxrun
-scripts/ensaio.mjs  Ensaio geral / teste de fumaça
+packages/shared     Pure rules: ICPC scoring, verdicts, output comparison
+apps/api            Fastify API: authentication, submissions, judging, scoreboard
+apps/judge          Autojudge: claims work from the queue and runs it in the sandbox
+apps/web            Next.js interface
+docker/sandbox      Image with the compilers and the boxrun executor
+scripts/ensaio.mjs  Dress rehearsal / smoke test
 ```
 
-## Licença
+## License
 
-[MIT](LICENSE). Projeto independente, sem ligação com o BOCA oficial.
+[MIT](LICENSE). Independent project, not affiliated with the official BOCA.

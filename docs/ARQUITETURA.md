@@ -1,11 +1,11 @@
-# Arquitetura
+# Architecture
 
-## Visão geral
+## Overview
 
 ```
                         ┌──────────────┐
-   times, juízes,       │    nginx     │   porta 80, entrada única
-   equipe de apoio ────▶│              │
+   teams, judges,       │    nginx     │   port 80, single entry point
+   support staff ──────▶│              │
                         └──────┬───────┘
                         ┌──────┴───────┐
                         │              │
@@ -16,211 +16,212 @@
                                        │
                               ┌────────▼────────┐
                               │   PostgreSQL    │
-                              │ dados + fila +  │
-                              │ LISTEN/NOTIFY   │
+                              │  data + queue + │
+                              │  LISTEN/NOTIFY  │
                               └────────┬────────┘
                                        │ HTTP (token)
                               ┌────────▼────────┐
                               │   autojudges    │
-                              │   (N réplicas)  │
+                              │  (N replicas)   │
                               └────────┬────────┘
                                        │ docker run
                               ┌────────▼────────┐
-                              │ sandbox isolada │  1 container por submissão
-                              │  (boxrun + gcc, │  sem rede, cgroups, rlimits
+                              │ isolated sandbox│  1 container per submission
+                              │  (boxrun + gcc, │  no network, cgroups, rlimits
                               │  g++, JVM, py)  │
                               └─────────────────┘
 ```
 
-## Decisões e o porquê
+## Decisions and the reasons behind them
 
-### Só PostgreSQL, sem Redis
+### PostgreSQL only, no Redis
 
-A fila de julgamento é uma tabela com `FOR UPDATE SKIP LOCKED`; os eventos em
-tempo real usam `LISTEN/NOTIFY`. Nenhum dos dois precisa de um broker externo.
+The judging queue is a table read with `FOR UPDATE SKIP LOCKED`; real-time events
+use `LISTEN/NOTIFY`. Neither needs an external broker.
 
-**Por quê:** cada serviço a mais é mais uma coisa que pode falhar no dia da
-prova, e a fila de uma competição tem no máximo alguns milhares de itens — bem
-dentro do que o Postgres resolve sem esforço. Menos peças, menos motivos para
-alguém precisar depurar às duas da manhã.
+**Why:** every extra service is one more thing that can fail on contest day, and a
+contest queue holds a few thousand items at most, well within what Postgres
+handles without effort. Fewer parts, fewer reasons for someone to be debugging at
+two in the morning.
 
-### Autojudges falam com a API por HTTP, não com o banco
+### Autojudges talk to the API over HTTP, not to the database
 
-O autojudge pede trabalho, baixa os arquivos e devolve o resultado — tudo por
-HTTP autenticado com um token compartilhado.
+The autojudge asks for work, downloads the files and returns the result, all over
+HTTP authenticated with a shared token.
 
-**Por quê:** permite rodar autojudges em outras máquinas da sala sem expor o
-PostgreSQL na rede, e mantém a lógica de negócio num lugar só. É o mesmo
-desenho do DOMjudge.
+**Why:** autojudges can run on other machines in the room without exposing
+PostgreSQL on the network, and the business logic stays in one place. It is the
+same design DOMjudge uses.
 
-### Um container por submissão, um `docker exec` por caso de teste
+### One container per submission, one `docker exec` per test case
 
-Subir um container leva de 200 a 500 ms. Um problema com 40 casos de teste
-gastaria 20 segundos só de sobrecarga. Com um container por submissão e
-`docker exec` por caso (poucos milissegundos), o julgamento pode parar no
-primeiro caso que falha — como manda o ICPC — sem pagar esse preço.
+Starting a container takes 200 to 500 ms. A problem with 40 test cases would spend
+20 seconds on overhead alone. With one container per submission and one
+`docker exec` per case (a few milliseconds), judging can stop at the first failing
+case, as ICPC rules require, without paying that price.
 
-### Duas camadas de isolamento
+### Two layers of isolation
 
-| Camada | Responsabilidade |
+| Layer | Responsibility |
 | --- | --- |
-| Container | Sem rede, sem capacidades, `no-new-privileges`, raiz somente leitura, sem swap, limite de memória, `--pids-limit`, usuário sem privilégio |
-| `boxrun` | Limites por execução (CPU, relógio, espaço de endereçamento, tamanho de saída, processos), medição de tempo e pico de memória, varredura do grupo de processos ao final |
+| Container | No network, no capabilities, `no-new-privileges`, read-only root, no swap, memory limit, `--pids-limit`, unprivileged user |
+| `boxrun` | Per-run limits (CPU, wall clock, address space, output size, processes), time and peak memory measurement, process group sweep at the end |
 
-As duas são necessárias. Um teste com *fork bomb* durante o desenvolvimento
-mostrou que `RLIMIT_NPROC` não basta: ele conta processos **por usuário**, não
-por execução, e órfãos sobrevivem ao fim do processo direto. Quem contém esse
-caso é o `--pids-limit` do container; a varredura do `boxrun` garante que o
-próximo caso de teste comece com a casa vazia.
+Both are needed. A fork bomb test during development showed that `RLIMIT_NPROC` is
+not enough: it counts processes **per user**, not per run, and orphans outlive the
+direct process. What contains that case is the container's `--pids-limit`; the
+`boxrun` sweep makes sure the next test case starts clean.
 
-### Sessões opacas em vez de JWT
+### Opaque sessions instead of JWT
 
-O cookie carrega 32 bytes aleatórios; o banco guarda o hash.
+The cookie carries 32 random bytes; the database stores the hash.
 
-**Por quê:** dá para revogar na hora — time que deixou a sessão aberta, senha
-trocada, usuário desativado. Um JWT válido continuaria valendo até expirar.
+**Why:** a session can be revoked immediately, for a team that left it open, a
+changed password or a disabled user. A valid JWT would keep working until it
+expired.
 
-### Senha com `scrypt` da biblioteca padrão do Node
+### Passwords with `scrypt` from Node's standard library
 
-Sem `argon2` nem `bcrypt`.
+No `argon2` and no `bcrypt`.
 
-**Por quê:** os dois exigem compilação nativa ou binário pré-compilado. O
-sistema precisa instalar sem surpresa numa máquina de faculdade, possivelmente
-sem internet. O `scrypt` vem no Node, é memory-hard e é suficiente para o
-tamanho do problema (algumas centenas de logins).
+**Why:** both require native compilation or a prebuilt binary. The system has to
+install without surprises on a college machine, possibly offline. `scrypt` ships
+with Node, is memory-hard, and is enough for the size of the problem (a few
+hundred sign-ins).
 
-### Tempo de CPU decide o limite; relógio é rede de proteção
+### CPU time decides the limit; the wall clock is a safety net
 
-O limite principal é tempo de CPU, que não sofre com a carga da máquina. Existe
-também um limite de relógio, mais folgado, para pegar programa que dorme ou
-fica esperando entrada que não vem.
+The main limit is CPU time, which does not suffer from machine load. There is also
+a looser wall clock limit, to catch programs that sleep or wait for input that
+never comes.
 
-Cada submissão recebe um núcleo fixo (`--cpus=1`) para o tempo ser reproduzível
-entre times.
+Each submission gets one fixed core (`--cpus=1`) so that times are reproducible
+across teams.
 
-### Memória: cgroup, `RLIMIT_AS` e pico de RSS
+### Memory: cgroup, `RLIMIT_AS` and peak RSS
 
-Linguagens compiladas recebem `RLIMIT_AS` no limite do problema. A JVM não:
-ela reserva memória virtual muito acima do heap real, e `RLIMIT_AS` a mataria
-na largada. Para Java e Kotlin, o controle vem do `-Xmx` mais o limite do
-cgroup, e o veredito de memória excedida é decidido comparando o **pico de
-RSS** com o limite do problema mais a folga configurada por linguagem.
+Compiled languages get `RLIMIT_AS` at the problem's limit. The JVM does not: it
+reserves far more virtual memory than its actual heap, and `RLIMIT_AS` would kill
+it at startup. For Java and Kotlin, control comes from `-Xmx` plus the cgroup
+limit, and the memory verdict is decided by comparing the **peak RSS** with the
+problem's limit plus the slack configured for each language.
 
-### O congelamento é aplicado no servidor
+### The freeze is applied on the server
 
-O placar congelado nem é calculado com os dados novos. Um time não descobre a
-classificação real inspecionando as requisições do navegador.
+The frozen scoreboard is not even computed with the new data. A team cannot find
+the real standings by inspecting the browser's requests.
 
-### WebSocket carrega notificação, não dados
+### The WebSocket carries notifications, not data
 
-O socket avisa "algo mudou"; o cliente busca pela API REST.
+The socket says "something changed"; the client fetches through the REST API.
 
-**Por quê:** a autorização fica num lugar só. Se os dados viessem pelo socket,
-haveria um segundo caminho para o veredito congelado vazar. Se o socket cair,
-as telas voltam a buscar por tempo — nunca congelam.
+**Why:** authorization lives in one place. If data came through the socket, there
+would be a second path for a frozen verdict to leak. If the socket drops, the
+screens fall back to polling and never get stuck.
 
-### O dono da conversa é sempre o time, não quem escreveu primeiro
+### A conversation always belongs to the team, not to whoever wrote first
 
-A organização pode iniciar uma conversa direcionada a um time. Mesmo assim o
-`authorId` aponta para o **time**, não para o professor: é o time quem precisa
-ver a conversa na própria caixa e poder responder. Quem começou fica registrado
-em `openedByStaff`, e a primeira mensagem carrega `fromStaff: true`, então a
-transcrição continua honesta.
+The organizers can start a conversation with a team. Even then, `authorId` points
+to the **team**, not to the professor: the team is the one that has to see the
+conversation in its own inbox and be able to answer. Who started it is recorded in
+`openedByStaff`, and the first message carries `fromStaff: true`, so the
+transcript stays honest.
 
-### Dúvidas são conversa, e a permissão de responder vem da API
+### Questions are conversations, and permission to answer comes from the API
 
-Uma dúvida de enunciado raramente se resolve numa única troca, então a
-conversa tem ida e volta em vez de pergunta-e-resposta. Quem pode escrever em
-cada conversa é decidido **na API** (campo `canReply`), não na tela: um time
-que abre um aviso geral não é dono daquela conversa e não pode responder nela.
-Mostrar a caixa de texto e devolver 403 no envio seria pior do que não mostrar.
+A question about a problem statement is rarely settled in a single exchange, so a
+conversation goes back and forth instead of being one question and one answer. Who
+can write in each conversation is decided **in the API** (the `canReply` field),
+not on the screen: a team that opens a general notice does not own that
+conversation and cannot reply to it. Showing the text box and returning 403 on
+submit would be worse than not showing it.
 
-### A interface é um placar de estádio, não um painel administrativo
+### The interface is a stadium scoreboard, not an admin panel
 
-Neutros quentes (carvão e papel-osso) em vez do cinza-azulado de dashboard,
-tipografia condensada para números e títulos, cantos retos, e hierarquia feita
-de réguas e blocos em vez de cartões arredondados com sombra.
+Warm neutrals (charcoal and bone paper) instead of dashboard blue-gray, condensed
+type for numbers and headings, square corners, and a hierarchy made of rules and
+blocks instead of rounded cards with shadows.
 
-A regra que sustenta o resto: **cor com saturação pertence aos dados**. Verde é
-acerto, ouro é primeiro a resolver, vermelho é erro, âmbar é pendente. O botão
-primário é tinta sólida, não uma pílula colorida — assim a única coisa berrante
-na tela é a informação que decide a competição.
+The rule behind everything else: **saturated color belongs to the data**. Green is
+a correct answer, gold is first to solve, red is an error, amber is pending. The
+primary button is solid ink, not a colored pill, so the only loud thing on screen
+is the information that decides the contest.
 
-Dois temas: *arquibancada* (escuro, padrão) e *papel* (claro), porque auditório
-com projetor fraco ou muita luz natural come o tema escuro e o placar precisa
-ser legível do fundo da sala. A escolha fica no navegador de quem opera — cada
-tela da competição pode querer uma coisa.
+Two themes: *arquibancada* (stands: dark, the default) and *papel* (paper: light),
+because an auditorium with a weak projector or a lot of daylight swallows the dark
+theme, and the scoreboard has to be readable from the back of the room. The choice
+is stored in the operator's browser, since each screen in the contest may need a
+different one.
 
-As três fontes (Barlow, Barlow Condensed, JetBrains Mono) são **empacotadas no
-projeto**, não vindas de CDN, pela mesma razão de sempre: o servidor da
-competição pode estar sem internet.
+The three fonts (Barlow, Barlow Condensed, JetBrains Mono) are **bundled with the
+project**, not loaded from a CDN, for the usual reason: the contest server may be
+offline.
 
-### O cronômetro segue o relógio do servidor
+### The timer follows the server's clock
 
-A resposta de `/auth/me` traz o horário do servidor; o cliente guarda a
-diferença em relação ao próprio relógio e a aplica a cada segundo. A máquina da
-sala pode estar com a hora errada; o tempo oficial é um só.
+The `/auth/me` response carries the server time; the client stores the difference
+from its own clock and applies it every second. A room machine may have the wrong
+time; there is only one official time.
 
-## Estrutura do código
+## Code structure
 
 ```
-packages/shared/          Regras puras, sem I/O — a parte mais testada
-  scoreboard.ts             Pontuação ICPC, desempate, congelamento
-  checker.ts                Comparação de saída (exata, tokens, ponto flutuante)
-  contest-time.ts           Fases da competição e conversão de tempo
-  languages.ts              Linguagens padrão e detecção de classe principal
-  verdicts.ts / roles.ts    Vereditos e perfis
+packages/shared/          Pure rules, no I/O: the most tested part
+  scoreboard.ts             ICPC scoring, tie-breaking, freeze
+  checker.ts                Output comparison (exact, tokens, floating point)
+  contest-time.ts           Contest phases and time conversion
+  languages.ts              Default languages and main class detection
+  verdicts.ts / roles.ts    Verdicts and roles
 
 apps/api/
-  prisma/schema.prisma      Modelo de dados
-  src/routes/               Rotas por área
-  src/services/             Regras de negócio e barramento de eventos
-  src/lib/                  Armazenamento, senha, auditoria, erros
+  prisma/schema.prisma      Data model
+  src/routes/               Routes by area
+  src/services/             Business rules and event bus
+  src/lib/                  Storage, passwords, auditing, errors
 
 apps/judge/
-  src/judge.ts              Orquestração do julgamento
-  src/sandbox.ts            Tradução do resultado em veredito (pura, testada)
-  src/docker.ts             Camada fina sobre o CLI do Docker
-  src/shell.ts              Divisão de comando sem shell (sem injeção)
+  src/judge.ts              Judging orchestration
+  src/sandbox.ts            Translates the result into a verdict (pure, tested)
+  src/docker.ts             Thin layer over the Docker CLI
+  src/shell.ts              Command splitting without a shell (no injection)
 
-apps/web/                   Next.js, telas por perfil
-docker/sandbox/boxrun.c     Executor com limites
+apps/web/                   Next.js, screens by role
+docker/sandbox/boxrun.c     Executor with limits
 ```
 
-## O que é testado, e por quê
+## What is tested, and why
 
-| Área | Tipo | O que cobre |
+| Area | Type | What it covers |
 | --- | --- | --- |
-| Pontuação | Unitário | Penalidade, desempate, congelamento, primeiro a resolver, empates |
-| Comparação de saída | Unitário | Espaços, CRLF, tokens, tolerância numérica, erro de apresentação |
-| Tradução de veredito | Unitário | Cada estado do `boxrun` vira o veredito certo |
-| Fluxo da competição | Integração (Postgres real) | Submissão, autojudge, julgamento, placar, balões, permissões |
-| Dúvidas | Integração (Postgres real) | Privacidade entre times, conversa nos dois sentidos, mensagem direcionada, publicação como aviso |
-| Julgamento | Integração (compilação real) | AC, WA, TLE, MLE, saída excedida, erro de compilação e de execução |
-| Backup | Integração (`pg_dump` real) | O pacote sai utilizável e contém o dump |
-| URL do Postgres | Unitário | Tradução da URL do Prisma para o `pg_dump` |
+| Scoring | Unit | Penalty, tie-breaking, freeze, first to solve, ties |
+| Output comparison | Unit | Spaces, CRLF, tokens, numeric tolerance, presentation error |
+| Verdict translation | Unit | Each `boxrun` state becomes the right verdict |
+| Contest flow | Integration (real Postgres) | Submission, autojudge, judging, scoreboard, balloons, permissions |
+| Questions | Integration (real Postgres) | Privacy between teams, two-way conversation, targeted message, publishing as a notice |
+| Judging | Integration (real compilation) | AC, WA, TLE, MLE, output limit, compilation and runtime errors |
+| Backup | Integration (real `pg_dump`) | The package is usable and contains the dump |
+| Postgres URL | Unit | Translating the Prisma URL for `pg_dump` |
 
-A escolha do que testar seguiu um critério: **o que quebraria uma competição
-sem ninguém perceber a tempo**. A pontuação erra em silêncio; a comparação de
-saída reprova quem acertou; o backup só é usado quando já é tarde.
+One question decided what to test: **what would break a contest without anyone
+noticing in time**. Scoring fails silently; output comparison rejects a correct
+team; a backup is only used when it is already too late.
 
-## Onde os defeitos foram encontrados
+## Where the bugs were found
 
-Três problemas reais apareceram durante o desenvolvimento e viraram testes de
-regressão:
+Three real problems showed up during development and became regression tests:
 
-1. **Veredito não determinístico no limite de tempo.** O `RLIMIT_CPU` do kernel
-   trabalha em segundos inteiros, então com um limite de 1000 ms o `SIGXCPU`
-   chegava com o tempo medido exatamente igual ao limite, e a comparação "maior
-   que o limite" dava falso — o mesmo programa recebia ora tempo excedido, ora
-   erro de execução. Como os limites da Maratona são segundos redondos, isso
-   atingiria a prova inteira. Hoje `SIGXCPU` é tempo excedido por definição.
+1. **Nondeterministic verdict at the time limit.** The kernel's `RLIMIT_CPU` works
+   in whole seconds, so with a 1000 ms limit `SIGXCPU` arrived with the measured
+   time exactly equal to the limit, and the "greater than the limit" comparison
+   was false. The same program got sometimes time limit exceeded, sometimes
+   runtime error. Since contest limits are whole seconds, this would have hit the
+   entire contest. Today `SIGXCPU` means time limit exceeded by definition.
 
-2. **Backup quebrado.** A `DATABASE_URL` do Prisma carrega `?schema=public`, que
-   o `pg_dump` rejeita. O backup só seria acionado pela primeira vez no meio da
-   competição.
+2. **Broken backup.** Prisma's `DATABASE_URL` carries `?schema=public`, which
+   `pg_dump` rejects. The backup would only have been used for the first time in
+   the middle of a contest.
 
-3. **Penalidade indevida no mesmo segundo.** Duas submissões no mesmo segundo
-   eram ordenadas por identificador, o que é arbitrário: um acerto podia ser
-   contabilizado depois de um erro enviado depois dele. Hoje o desempate é o
-   número sequencial da submissão.
+3. **Wrong penalty within the same second.** Two submissions in the same second
+   were ordered by identifier, which is arbitrary: a correct answer could be
+   counted after a wrong one sent later. Today the tie-breaker is the submission's
+   sequential number.
